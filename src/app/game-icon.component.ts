@@ -3,6 +3,8 @@ export const GAME_ICON_IMAGES: Readonly<Record<string, string>> = {
   trophy: 'icons/trophy.png',
   meditate: 'icons/meditate.png',
   monster: 'icons/monster.png',
+  'legendary-movement': 'icons/legendary-hunt-movement.png',
+  'legendary-combat': 'icons/legendary-hunt-combat.png',
   'monster-gold': 'icons/monster-gold.png',
   'enemy-witcher': 'icons/enemy-witcher.png',
   'combat-gold': 'icons/combat-gold.png',
@@ -35,7 +37,7 @@ export const GAME_ICON_IMAGES: Readonly<Record<string, string>> = {
       display: block;
       width: 100%;
       height: 100%;
-      background: var(--control-brown);
+      background: var(--bomb-icon-color, var(--control-brown));
       mask-position: center;
       mask-repeat: no-repeat;
       mask-size: contain;

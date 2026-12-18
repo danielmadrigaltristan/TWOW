@@ -17,20 +17,22 @@ export interface ComboEffect {
   potions?: number;
   potionDamage?: number;
 }
-export interface Card {
+export interface ActionCard {
   id: number;
   description: string;
   level: 1 | 2 | 3;
-  kind: 'generic' | 'specific' | 'trophy';
-  color: string;
-  mutagens: readonly ('red' | 'green' | 'blue')[];
-  destination: number | 'monster';
+  destination: number | 'monster' | 'legendary';
   movement: number | 'unlimited';
   direction: 'up' | 'down';
   actions: readonly Action[];
-  phase2: readonly ('meditate' | 'witcher' | 'monster')[];
+  phase2: readonly ('meditate' | 'witcher' | 'monster' | 'legendary')[];
   condition?: { operator: 'lt' | 'lte'; trophies: number };
   market: readonly number[];
+}
+export interface Card extends ActionCard {
+  kind: 'generic' | 'specific' | 'trophy';
+  color: string;
+  mutagens: readonly MutagenColor[];
   damage: number;
   shield: number;
   monsterAttack: 'bite' | 'charge';
@@ -71,7 +73,7 @@ export interface Combat {
   summary: string[];
 
   opponent: string;
-  kind: 'monster' | 'witcher';
+  kind: 'monster' | 'witcher' | 'legendary';
   health: number;
   maxHealth: number;
   deck: number[];
@@ -101,6 +103,9 @@ export interface GameState {
   bombs: number;
   bombModule: boolean;
   monsterTrailExpansion?: boolean;
+  legendaryHuntExpansion?: boolean;
+  destructionTokens?: number;
+  legendaryDefeated?: boolean;
   mutagenModule?: boolean;
   mutagenLevel?: number;
   mutagens?: MutagenColor[];

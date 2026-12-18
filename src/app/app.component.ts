@@ -16,10 +16,10 @@ import { VictoryComponent } from './victory.component';
 import { MeditationComponent } from './meditation.component';
 import { MutagenTokensComponent } from './mutagen-tokens.component';
 import { GAME_ICON_IMAGES, GameIconComponent } from './game-icon.component';
-import { CARD_BY_ID, CARDS, cardImage, SCHOOLS } from './cards';
+import { CARD_BY_ID, CARDS, cardImage, cardLabel, LEGENDARY_CARDS, SCHOOLS } from './cards';
 import { ATTRIBUTES, shieldLimit, Attribute, Difficulty, LABELS, SchoolId, Terrain, TERRAIN_NAMES } from './models';
 import * as engine from './engine';
-type Modal = 'meditation' | 'legend' | 'school' | 'new' | 'card' | 'monster-attacks' | null;
+type Modal = 'meditation' | 'legend' | 'school' | 'new' | 'card' | 'monster-attacks' | 'legendary-attacks' | null;
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -42,7 +42,10 @@ export class AppComponent {
   private swiped = false;
   readonly revealing = signal(false);
   readonly combatRevealing = signal(false);
-  readonly cards = CARDS;
+  readonly cards = [...CARDS, ...LEGENDARY_CARDS.map(card => ({ ...card, kind: 'legendary' as const }))];
+  readonly cardLabel = cardLabel;
+  readonly gameWon = engine.gameWon;
+  readonly legendaryLife = engine.legendaryLife;
   readonly labels = LABELS;
   readonly attrs = ATTRIBUTES;
   readonly shieldLimit = shieldLimit;
@@ -62,6 +65,7 @@ export class AppComponent {
   readonly difficulty = signal<Difficulty>('normal');
   readonly bombs = signal(false);
   readonly monsterTrailExpansion = signal(false);
+  readonly legendaryHuntExpansion = signal(false);
   readonly mutagens = signal(false);
   toggleMonsterTrail(): void {
     this.monsterTrailExpansion.update(value => !value);
@@ -81,10 +85,20 @@ export class AppComponent {
     this.store.game()?.combat ? 'combat' : 'turn',
   );
   readonly modal = signal<Modal>(null);
+  readonly monsterAttacksTitle = computed(() => {
+    switch (this.modal()) {
+      case 'monster-attacks': return 'Tabla de ataques de monstruos';
+      case 'legendary-attacks': return 'Tabla de ataques especiales de monstruos legendarios';
+      default: return null;
+    }
+  });
   readonly playArea = viewChild<ElementRef<HTMLElement>>('playArea');
   readonly zoomId = signal<number | null>(null);
   readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
   readonly monsterPresent = signal(false);
+  readonly legendaryPresent = signal(false);
+  readonly destructionToken = signal(false);
+  readonly destructionReserveEmpty = signal(false);
   readonly witcherPresent = signal(false);
   readonly monsterTrail = signal<Terrain | null>(null);
   readonly opponentTerrain = signal<Terrain>('forest');
@@ -128,6 +142,7 @@ export class AppComponent {
   readonly selectedEncounter = computed(() => this.store.card()?.phase2.find(option =>
     option === 'meditate' ? !!this.meditation() :
     option === 'monster' ? this.monsterEncounter() && this.monsterPresent() :
+    option === 'legendary' ? this.legendaryPresent() :
     this.witcherEncounter() && this.witcherPresent(),
   ));
   switchTab(next: 'turn' | 'combat' | 'meditation' | 'poker'): void {
@@ -219,11 +234,12 @@ export class AppComponent {
   }
   start(): void {
     if (!this.schoolChosen()) return;
-    this.store.start(this.selectedSchool(), this.difficulty(), this.bombs(), undefined, undefined, this.mutagens(), this.monsterTrailExpansion());
+    this.store.start(this.selectedSchool(), this.difficulty(), this.bombs(), undefined, undefined, this.mutagens(), this.monsterTrailExpansion(), this.legendaryHuntExpansion());
     this.setup.set(false);
     this.tab.set('turn');
     this.close();
     this.monsterPresent.set(false);
+    this.legendaryPresent.set(false);
     this.monsterTrail.set(null);
     this.witcherPresent.set(false);
     requestAnimationFrame(() => window.scrollTo({ top: 0 }));
@@ -233,12 +249,19 @@ export class AppComponent {
     this.store.update(engine.drawAction);
     if (this.store.game()?.activeCard !== before && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.revealing.set(true);
   }
-  confirmMovement(): void { this.store.update(engine.confirmMovement); }
-  confirmActions(): void { this.store.update(engine.confirmActions); }
+  confirmMovement(): void {
+    this.destructionToken.set(false);
+    this.store.update(engine.confirmMovement);
+  }
+  confirmActions(): void {
+    this.store.update(s => engine.confirmActions(s, this.destructionToken()));
+    this.destructionToken.set(false);
+  }
   next(): void {
     this.store.update(engine.nextPhase);
     if (this.store.game()?.phase === 0) {
       this.monsterPresent.set(false);
+      this.legendaryPresent.set(false);
       this.monsterTrail.set(null);
       this.witcherPresent.set(false);
     }
@@ -281,10 +304,12 @@ export class AppComponent {
         confirmMeditation,
         'automa',
         true,
+        this.legendaryPresent(),
       ),
     );
     this.close();
     if (this.store.game()?.combat) {
+      this.destructionReserveEmpty.set(false);
       this.switchTab('combat');
     }
   }
@@ -297,7 +322,8 @@ export class AppComponent {
     this.store.update((s) => engine.receiveDamage(s, this.damage()));
   }
   finish(): void {
-    this.store.update(engine.finishCombat);
+    this.store.update(s => engine.finishCombat(s, !this.destructionReserveEmpty()));
+    this.destructionReserveEmpty.set(false);
     this.switchTab('turn');
   }
   discardForAbility(): void {

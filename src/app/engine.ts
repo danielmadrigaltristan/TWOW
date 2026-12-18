@@ -2,7 +2,7 @@ import {
   ATTRIBUTES,
   shieldLimit,
   Attribute,
-  Card,
+  ActionCard,
   ComboEffect,
   Combat,
   Difficulty,
@@ -11,7 +11,7 @@ import {
   SchoolId,
   Terrain,
 } from './models';
-import { CARD_BY_ID, CARDS, SCHOOLS } from './cards';
+import { ACTION_CARD_BY_ID, CARD_BY_ID, CARDS, LEGENDARY_CARDS, SCHOOLS, cardLabel } from './cards';
 import { MUTAGEN_COLORS, MUTAGEN_NAMES, SCHOOL_MUTAGEN_EFFECTS } from './mutagens';
 export function shuffle<T>(items: readonly T[], random = Math.random): T[] {
   const result = [...items];
@@ -29,6 +29,7 @@ export function createGame(
   available: Record<Attribute, boolean> = { attack: true, defense: true, alchemy: true, special: true },
   mutagenModule = false,
   monsterTrailExpansion = bombModule || mutagenModule,
+  legendaryHuntExpansion = false,
 ): GameState {
   const config = {
     easy: { action: [4, 4, 2], challenge: [2, 2, 1] },
@@ -48,7 +49,13 @@ export function createGame(
       random,
     );
     const count = config.action[level - 1]!;
-    actionDeck.push(...shuffle([...generic.slice(0, count), ...(specific.length ? [specific[0]!] : [])], random));
+    const actions = generic.slice(0, count);
+    if (specific.length) actions.push(specific[0]!);
+    if (level === 3 && legendaryHuntExpansion) {
+      const legendaryCount = { easy: 1, normal: 2, hard: 3 }[difficulty];
+      actions.push(...shuffle(LEGENDARY_CARDS, random).slice(0, legendaryCount).map(card => card.id));
+    }
+    actionDeck.push(...shuffle(actions, random));
     const rest = generic.slice(count),
       needed = config.challenge[level - 1]!;
     challengeDeck.push(...rest.slice(0, needed), ...specific.slice(1));
@@ -62,6 +69,9 @@ export function createGame(
     difficulty,
     bombModule,
     monsterTrailExpansion,
+    legendaryHuntExpansion,
+    destructionTokens: 0,
+    legendaryDefeated: false,
     mutagenModule,
     mutagenLevel: 1,
     mutagens: [],
@@ -94,6 +104,20 @@ export function log(s: GameState, message: string): void {
 export function monsterTrailActive(s: GameState): boolean {
   return s.monsterTrailExpansion ?? (s.bombModule || !!s.mutagenModule);
 }
+export function gameWon(s: GameState): boolean {
+  return s.legendaryHuntExpansion ? !!s.legendaryDefeated : s.trophies >= 4;
+}
+
+export function legendaryLife(s: GameState, baseHealth = 20): number {
+  return Math.max(0, baseHealth - (s.destructionTokens ?? 0));
+}
+
+function collectDestructionToken(s: GameState): void {
+  if ((s.destructionTokens ?? 0) >= 24) return;
+  s.destructionTokens = (s.destructionTokens ?? 0) + 1;
+  log(s, `Ficha de Destrucción recogida. Total del automa: ${s.destructionTokens}.`);
+}
+
 export function automaLevel(s: GameState): number {
   return Math.min(...ATTRIBUTES.map(a => s.attributes[a]));
 }
@@ -118,7 +142,7 @@ export function changeAttribute(s: GameState, key: Attribute, delta: number, ran
     s.mutagenLevel = Math.max(awardedLevel, level);
   }
 }
-export function applyActions(s: GameState, card: Card): void {
+export function applyActions(s: GameState, card: ActionCard): void {
   for (const action of card.actions) {
     if (ATTRIBUTES.includes(action as Attribute)) {
       changeAttribute(s, action as Attribute, 1);
@@ -137,39 +161,49 @@ export function applyActions(s: GameState, card: Card): void {
   }
   log(s, `Fase I: ${card.actions.filter(a => a !== 'bomb' || s.bombModule).map((a) => LABELS[a]).join(' · ')}.`);
 }
+function renewActionDeck(s: GameState): void {
+  if (s.actionDeck.length) return;
+  s.actionDeck = shuffle(s.actionDiscard.filter(id => ACTION_CARD_BY_ID[id]!.level === 3));
+  s.actionDiscard = s.actionDiscard.filter(id => ACTION_CARD_BY_ID[id]!.level !== 3);
+  if (s.actionDeck.length) log(s, 'Mazo de acción renovado solo con nivel III.');
+}
+
 export function drawAction(s: GameState): void {
-  if (s.phase !== 0 || s.trophies >= 4 || s.combat || s.notices.length) return;
-  if (!s.actionDeck.length) {
-    s.actionDeck = shuffle(s.actionDiscard.filter((id) => CARD_BY_ID[id]!.level === 3));
-    s.actionDiscard = s.actionDiscard.filter((id) => CARD_BY_ID[id]!.level !== 3);
-    log(s, 'Mazo de acción renovado solo con nivel III.');
-  }
+  if (s.phase !== 0 || gameWon(s) || s.combat || s.notices.length) return;
+  renewActionDeck(s);
+  if (!s.actionDeck.length) return;
   s.activeCard = s.actionDeck.shift() ?? null;
   s.phase = 1;
   s.actionStep = 'movement';
   s.turnResolved = false;
   if (s.activeCard)
-    log(s, `Turno ${s.turn}: carta ${s.activeCard}, nivel ${CARD_BY_ID[s.activeCard]!.level}.`);
+    log(s, `Turno ${s.turn}: carta ${cardLabel(s.activeCard)}, nivel ${ACTION_CARD_BY_ID[s.activeCard]!.level}.`);
 }
 export function confirmMovement(s: GameState): void {
   if (s.phase !== 1 || (s.actionStep ?? 'movement') !== 'movement' || s.combat || s.notices.length || !s.activeCard) return;
   s.actionStep = 'actions';
   log(s, 'Movimiento confirmado.');
 }
-export function confirmActions(s: GameState): void {
+export function confirmActions(s: GameState, destructionToken = false): void {
   if (s.phase !== 1 || s.actionStep !== 'actions' || s.combat || s.notices.length || !s.activeCard) return;
-  applyActions(s, CARD_BY_ID[s.activeCard]!);
+  applyActions(s, ACTION_CARD_BY_ID[s.activeCard]!);
+  if (s.legendaryHuntExpansion && destructionToken) collectDestructionToken(s);
   s.actionStep = 'applied';
 }
 export function nextPhase(s: GameState): void {
-  if (s.notices.length || s.combat || s.activeCard === null || s.trophies >= 4) return;
+  if (s.notices.length || s.combat || s.activeCard === null || gameWon(s)) return;
   if (s.phase === 1) {
     if (s.actionStep !== 'applied') return;
     s.phase = 2;
     delete s.actionStep;
   } else if (s.phase === 2 && s.turnResolved) s.phase = 3;
   else if (s.phase === 3) {
-    s.actionDiscard.push(s.activeCard);
+    if (ACTION_CARD_BY_ID[s.activeCard]!.destination === 'legendary' && !s.legendaryDefeated) {
+      renewActionDeck(s);
+      s.actionDeck.push(s.activeCard);
+    } else {
+      s.actionDiscard.push(s.activeCard);
+    }
     s.activeCard = null;
     s.phase = 0;
     s.turn++;
@@ -177,7 +211,7 @@ export function nextPhase(s: GameState): void {
   }
 }
 export function gainTrophy(s: GameState): void {
-  if (s.trophies >= 4) return;
+  if (s.trophies >= 4 || gameWon(s)) return;
   s.trophies++;
   if (s.trophies < 4) {
     const id = s.trophyReserve.shift();
@@ -185,15 +219,17 @@ export function gainTrophy(s: GameState): void {
   }
   log(
     s,
-    s.trophies === 4
+    gameWon(s)
       ? '¡El automa gana con cuatro trofeos!'
-      : `Trofeo ${s.trophies}/4. Añadida carta III a desafío, sin sus descartes.`,
+      : s.trophies < 4
+        ? `Trofeo ${s.trophies}/4. Añadida carta III a desafío, sin sus descartes.`
+        : 'Cuarto trofeo. La caza legendaria continúa.',
   );
 }
 export function meditationCandidate(s: GameState): Attribute | undefined {
   return ATTRIBUTES.find((k) => s.attributes[k] === 5 && s.meditationAvailable[k]);
 }
-export function canFight(s: GameState, card: Card): boolean {
+export function canFight(s: GameState, card: ActionCard): boolean {
   return (
     !card.condition ||
     (card.condition.operator === 'lt'
@@ -211,10 +247,15 @@ export function resolvePhase2(
   confirmMeditation = false,
   first: 'automa' | 'opponent' = 'automa',
   manualOpponent = false,
+  legendaryPresent = false,
 ): void {
   if (s.notices.length || s.phase !== 2 || s.turnResolved || s.combat || !s.activeCard) return;
-  const card = CARD_BY_ID[s.activeCard]!;
+  const card = ACTION_CARD_BY_ID[s.activeCard]!;
   for (const option of card.phase2) {
+    if (option === 'legendary' && legendaryPresent && s.legendaryHuntExpansion) {
+      startCombat(s, 20, 'Monstruo legendario', 'legendary', terrain, 'opponent', true, manualOpponent);
+      return;
+    }
     if (option === 'meditate') {
       const key = meditationCandidate(s);
       if (key) {
@@ -250,17 +291,20 @@ export function startCombat(
   s: GameState,
   health: number,
   opponent: string,
-  kind: 'monster' | 'witcher',
+  kind: Combat['kind'],
   terrain: Terrain,
   first: 'automa' | 'opponent' = 'automa',
   encounter = false,
   manualOpponent = false,
 ): void {
-  if (s.notices.length || !Number.isInteger(health) || health < 1 || health > 200 || s.combat || s.trophies >= 4) return;
+  if (s.notices.length || !Number.isInteger(health) || health < 1 || health > 200 || s.combat || gameWon(s)) return;
+  if (kind === 'legendary' && !s.legendaryHuntExpansion) return;
   const traced = kind === 'monster' && s.traces.includes(terrain);
+  const legendaryFirst = (s.destructionTokens ?? 0) > 0;
+  const life = kind === 'legendary' ? legendaryLife(s, health) : health;
   s.combat = {
     manualOpponent,
-    turn: traced ? 'automa' : first,
+    turn: kind === 'legendary' ? (legendaryFirst ? 'automa' : 'opponent') : traced ? 'automa' : first,
     encounter,
     lastDamage: 0,
     lastShieldGain: 0,
@@ -272,8 +316,8 @@ export function startCombat(
     summary: [],
     opponent,
     kind,
-    health,
-    maxHealth: health,
+    health: life,
+    maxHealth: Math.max(1, life),
     deck: shuffle([...s.challengeDeck, ...s.challengeDiscard]),
     discard: [],
     current: null,
@@ -284,7 +328,9 @@ export function startCombat(
     ignorePassive: false,
     comboPending: false,
     log: [
-      kind === 'monster' && s.traces.includes(terrain)
+      kind === 'legendary'
+        ? `Reserva del monstruo legendario: ${life} cartas. ${legendaryFirst ? 'El automa ataca primero.' : 'El monstruo ataca primero.'}`
+        : traced
         ? 'El automa tiene rastro: ataca primero.'
         : kind === 'monster' && first === 'opponent'
           ? 'El monstruo ataca primero: el automa no tiene su rastro.'
@@ -488,9 +534,9 @@ export function combatOutcome(s: GameState): 'win' | 'loss' | null {
 // Phase-II encounters are initiated by the automa; an external witcher duel is a human challenge.
 // Initiative (who takes the first combat turn) does not determine trophy eligibility.
 export function combatGrantsTrophy(c: Combat): boolean {
-  return c.kind === 'monster' || c.encounter;
+  return c.kind === 'monster' || (c.kind === 'witcher' && c.encounter);
 }
-export function finishCombat(s: GameState): void {
+export function finishCombat(s: GameState, destructionTokenAvailable = true): void {
   const c = s.combat,
     outcome = combatOutcome(s);
   if (s.notices.length || !c || !outcome) return;
@@ -498,6 +544,19 @@ export function finishCombat(s: GameState): void {
   s.challengeDiscard = [];
   s.shield = shieldLimit(s.attributes.defense);
   s.combat = null;
+  if (c.kind === 'legendary') {
+    if (outcome === 'win') {
+      s.legendaryDefeated = true;
+      log(s, '¡El automa ha derrotado al monstruo legendario y gana la partida!');
+    } else {
+      if (destructionTokenAvailable) collectDestructionToken(s);
+      log(s, destructionTokenAvailable
+        ? 'Combate legendario perdido. Conserva las fichas y roba una de Destrucción de la reserva.'
+        : 'Combate legendario perdido. Conserva las fichas de Destrucción.');
+    }
+    if (c.encounter && s.phase === 2) s.turnResolved = true;
+    return;
+  }
   if (outcome === 'win' && combatGrantsTrophy(c)) gainTrophy(s);
   log(
     s,
@@ -510,7 +569,7 @@ export function finishCombat(s: GameState): void {
   if (c.encounter && s.phase === 2) s.turnResolved = true;
 }
 export function drawPoker(s: GameState, newRound = false): void {
-  if (s.notices.length || s.combat || s.trophies >= 4) return;
+  if (s.notices.length || s.combat || gameWon(s)) return;
   const previousRolls = s.pokerRolls ?? (s.pokerCard ? 2 : 0);
   const rolls = newRound ? 0 : previousRolls;
   if (rolls >= 2) return;

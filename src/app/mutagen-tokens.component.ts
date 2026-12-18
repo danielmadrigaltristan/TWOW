@@ -25,6 +25,14 @@ import { MUTAGEN_NAMES } from './mutagens';
     .mutagen-token { display: grid; place-items: center; flex: 0 0 var(--mutagen-size, 20px); width: var(--mutagen-size, 20px); height: calc(var(--mutagen-size, 20px) * 1.15); background: transparent; }
     .mutagen-token img { display: block; width: 100%; height: 100%; object-fit: contain; }
     .exhausted { opacity: .3; filter: grayscale(1); }
+    :host-context(.player-dock) .mutagen-token.red { --mutagen-size: 24px; }
+    :host-context(.player-dock) .mutagen-token.red img {
+      filter: brightness(1.25) saturate(1.2) drop-shadow(0 0 1px #ff916a);
+    }
+    :host-context(.player-dock) .mutagen-token.red.exhausted {
+      opacity: .65;
+      filter: none;
+    }
   `,
 })
 export class MutagenTokensComponent {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as e from '../src/app/engine';
-import { CARDS, CARD_BY_ID, SCHOOLS } from '../src/app/cards';
+import { ACTION_CARD_BY_ID, CARDS, CARD_BY_ID, SCHOOLS } from '../src/app/cards';
 import { isGameState, normalizeGameState } from '../src/app/save';
 import { Difficulty, GameState, MutagenColor, SchoolId } from '../src/app/models';
 const deterministic = () => 0.42;
@@ -1272,4 +1272,103 @@ test('older saves infer Monster Trail from active modules without enabling eithe
 });
 test('save validation rejects an invalid Monster Trail expansion flag', () => {
   assert.equal(isGameState({ ...ready(), monsterTrailExpansion: 'yes' }), false);
+});
+
+test('Legendary Hunt adds the configured number of random cards exclusively to level III actions', () => {
+  for (const [difficulty, count] of [['easy', 1], ['normal', 2], ['hard', 3]] as const) {
+    const selections = new Set<string>();
+    for (const random of [() => 0, () => 0.99]) {
+      const base = e.createGame('wolf', difficulty, false, random);
+      const game = e.createGame('wolf', difficulty, false, random, undefined, false, false, true);
+      const selected = game.actionDeck.filter(id => id >= 28);
+      assert.equal(selected.length, count);
+      assert.equal(new Set(selected).size, count);
+      assert.equal(game.actionDeck.length, base.actionDeck.length + count);
+      assert.ok(game.actionDeck.slice(0, game.actionDeck.findIndex(id => ACTION_CARD_BY_ID[id]!.level === 3)).every(id => id < 28));
+      assert.deepEqual(game.actionDeck.map(id => ACTION_CARD_BY_ID[id]!.level),
+        game.actionDeck.map(id => ACTION_CARD_BY_ID[id]!.level).sort());
+      assert.ok([...game.challengeDeck, ...game.trophyReserve].every(id => id < 28));
+      assert.ok(isGameState(game));
+      assert.equal(isGameState({ ...game, legendaryHuntExpansion: false }), false);
+      assert.equal(isGameState({ ...game, challengeDeck: [...game.challengeDeck, 30] }), false);
+      selections.add([...selected].sort().join(','));
+    }
+    assert.equal(selections.size, count === 3 ? 1 : 2);
+  }
+});
+
+function legendaryTurn(id: number, bombs = false): GameState {
+  const s = e.createGame('wolf', 'hard', bombs, deterministic, undefined, false, bombs, true);
+  s.actionDeck = [id, ...s.actionDeck.filter(other => other !== id)];
+  e.drawAction(s);
+  e.confirmMovement(s);
+  return s;
+}
+
+test('LH1–LH3 apply their respective action and market slots, then cycle when the encounter is skipped', () => {
+  for (const [id, attribute, market] of [
+    [28, 'attack', [3, 6]], [29, 'alchemy', [2, 4]], [30, 'defense', [1, 5]],
+  ] as const) {
+    for (const bombs of [false, true]) {
+      const s = legendaryTurn(id, bombs);
+      assert.deepEqual(ACTION_CARD_BY_ID[id]!.market, market);
+      assert.equal(ACTION_CARD_BY_ID[id]!.destination, 'legendary');
+      e.confirmActions(s, true);
+      e.confirmActions(s, true);
+      assert.equal(s.attributes[attribute], 2);
+      assert.equal(s.potions, 1);
+      assert.equal(s.bombs, Number(bombs));
+      assert.equal(s.destructionTokens, 1);
+      e.nextPhase(s);
+      e.resolvePhase2(s, true, true, 1, 'Otro oponente', 'forest');
+      assert.equal(s.combat, null);
+      e.nextPhase(s);
+      e.nextPhase(s);
+      assert.equal(s.actionDeck.at(-1), id);
+      assert.equal(s.actionDiscard.includes(id), false);
+      assert.equal(normalizeGameState(s)?.destructionTokens, 1);
+    }
+  }
+});
+
+test('a legendary defeat keeps collected tokens, adds one and renews the deck before returning the card', () => {
+  const s = legendaryTurn(28);
+  s.actionDiscard = s.actionDeck.splice(0);
+  e.confirmActions(s, true);
+  e.nextPhase(s);
+  s.traces = ['forest'];
+  e.resolvePhase2(s, false, false, 1, '', 'forest', false, 'automa', true, true);
+  assert.equal(s.combat?.kind, 'legendary');
+  assert.equal(s.combat?.maxHealth, 19);
+  assert.equal(s.combat?.turn, 'automa');
+  assert.deepEqual(s.traces, ['forest']);
+  assert.ok(isGameState(s));
+  s.combat!.discard = s.combat!.deck.splice(0);
+  e.finishCombat(s);
+  e.finishCombat(s);
+  assert.equal(s.destructionTokens, 2);
+  e.nextPhase(s);
+  e.nextPhase(s);
+  assert.equal(s.actionDeck.at(-1), 28);
+  assert.ok(s.actionDeck.length > 1);
+  assert.ok(s.actionDeck.every(id => ACTION_CARD_BY_ID[id]!.level === 3));
+});
+
+test('Legendary Hunt continues after the fourth trophy and ends upon defeating the legendary monster', () => {
+  const s = legendaryTurn(30);
+  s.trophies = 3;
+  e.gainTrophy(s);
+  assert.equal(s.trophies, 4);
+  assert.equal(e.gameWon(s), false);
+  e.confirmActions(s);
+  e.nextPhase(s);
+  e.resolvePhase2(s, false, false, 1, '', 'forest', false, 'automa', true, true);
+  assert.equal(s.combat?.turn, 'opponent');
+  assert.equal(s.combat?.maxHealth, 20);
+  e.declareVictory(s);
+  e.finishCombat(s);
+  const restored = normalizeGameState(s)!;
+  assert.equal(e.gameWon(restored), true);
+  assert.equal(restored.trophies, 4);
+  assert.equal(restored.destructionTokens, 0);
 });

@@ -8,6 +8,8 @@ export function isGameState(value: unknown): value is GameState {
   const integer = (v: unknown, min: number, max: number) =>
     typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
   const ids = (v: unknown) => Array.isArray(v) && v.every((id) => integer(id, 1, 27));
+  const actionId = (v: unknown) => integer(v, 1, s.legendaryHuntExpansion ? 30 : 27);
+  const actionIds = (v: unknown) => Array.isArray(v) && v.every(actionId);
   const nullableId = (v: unknown) => v === null || integer(v, 1, 27);
   const strings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string');
   if (
@@ -33,7 +35,10 @@ export function isGameState(value: unknown): value is GameState {
     !integer(s.bombs, 0, 4) ||
     !integer(s.trophies, 0, 4) ||
     typeof s.bombModule !== 'boolean' ||
-    (s.monsterTrailExpansion !== undefined && typeof s.monsterTrailExpansion !== 'boolean')
+    (s.monsterTrailExpansion !== undefined && typeof s.monsterTrailExpansion !== 'boolean') ||
+    (s.legendaryHuntExpansion !== undefined && typeof s.legendaryHuntExpansion !== 'boolean') ||
+    (s.destructionTokens !== undefined && !integer(s.destructionTokens, 0, s.legendaryHuntExpansion ? 24 : 0)) ||
+    (s.legendaryDefeated !== undefined && (typeof s.legendaryDefeated !== 'boolean' || (s.legendaryDefeated && !s.legendaryHuntExpansion)))
   )
     return false;
   if (
@@ -58,10 +63,9 @@ export function isGameState(value: unknown): value is GameState {
   )
     return false;
   if (
-    ![s.actionDeck, s.actionDiscard, s.challengeDeck, s.challengeDiscard, s.trophyReserve].every(
-      ids,
-    ) ||
-    !nullableId(s.activeCard) ||
+    ![s.actionDeck, s.actionDiscard].every(actionIds) ||
+    ![s.challengeDeck, s.challengeDiscard, s.trophyReserve].every(ids) ||
+    (s.activeCard !== null && !actionId(s.activeCard)) ||
     !nullableId(s.pokerCard) ||
     (s.pokerRolls !== undefined && (!integer(s.pokerRolls, 0, 2) || (s.pokerRolls > 0 && s.pokerCard === null))) ||
     typeof s.turnResolved !== 'boolean' ||
@@ -94,7 +98,8 @@ export function isGameState(value: unknown): value is GameState {
       (c.mutagensSpent !== undefined && (!Array.isArray(c.mutagensSpent) || c.mutagensSpent.some(i => !integer(i, 0, (s.mutagens?.length ?? 0) - 1)) || new Set(c.mutagensSpent).size !== c.mutagensSpent.length)) ||
       (c.lastMutagensUsed !== undefined && (!Array.isArray(c.lastMutagensUsed) || c.lastMutagensUsed.some(i => !c.mutagensSpent?.includes(i)) || new Set(c.lastMutagensUsed).size !== c.lastMutagensUsed.length)) ||
       (c.turn === 'opponent' && c.comboPending) ||
-      !['monster', 'witcher'].includes(c.kind) ||
+      !['monster', 'witcher', 'legendary'].includes(c.kind) ||
+      (c.kind === 'legendary' && (!s.legendaryHuntExpansion || s.legendaryDefeated)) ||
       !integer(c.maxHealth, 1, 200) ||
       !integer(c.health, 0, c.maxHealth) ||
       !ids(c.deck) ||
@@ -138,6 +143,9 @@ export function normalizeGameState(value: unknown): GameState | null {
   normalized = {
     ...normalized,
     monsterTrailExpansion: normalized.monsterTrailExpansion ?? (normalized.bombModule || !!normalized.mutagenModule),
+    legendaryHuntExpansion: normalized.legendaryHuntExpansion ?? false,
+    destructionTokens: normalized.destructionTokens ?? 0,
+    legendaryDefeated: normalized.legendaryDefeated ?? false,
     mutagenModule: normalized.mutagenModule ?? false,
     mutagenLevel: normalized.mutagenLevel ?? 1,
     mutagens: normalized.mutagens ?? [],

@@ -79,6 +79,12 @@
                 <label class="check-label"><input type="checkbox" [ngModel]="mutagens()" (ngModelChange)="mutagens.set($event)" /><span class="mutagen-module-symbol" aria-hidden="true">◆</span>Mutágenos</label>
               </fieldset>
           </li>
+          <li>
+            <button type="button" class="expansion-option" [class.active]="legendaryHuntExpansion()"
+              [attr.aria-pressed]="legendaryHuntExpansion()" (click)="legendaryHuntExpansion.set(!legendaryHuntExpansion())">
+              <img src="expansions/legendary-hunt.png" alt="Legendary Hunt" draggable="false" />
+            </button>
+          </li>
         </ul>
       </section>
     <div class="setup-start">
@@ -94,8 +100,8 @@
 
   </main>
 } @else if (store.game(); as g) {
-  <div class="game-layout" [class.game-won]="g.trophies === 4">
-    @if (g.trophies < 4) {
+  <div class="game-layout" [class.game-won]="gameWon(g)">
+    @if (!gameWon(g)) {
       <nav class="view-tabs icon-tabs" aria-label="Secciones de la partida">
         <button aria-label="Turno del automa" title="Turno del automa"
           [attr.aria-pressed]="tab() === 'turn'" [class.active]="tab() === 'turn'" (click)="switchTab('turn')">
@@ -117,7 +123,7 @@
       </nav>
     }
     <main #playArea class="play-area">
-      @if (g.trophies === 4) {
+      @if (gameWon(g)) {
         <app-victory [school]="g.school" [schoolName]="store.school().name" (newGame)="prepareSetup()" />
       } @else {
       <div class="page-heading">
@@ -157,7 +163,7 @@
                 <img
                   class="playing-card"
                   [src]="img(c.id)"
-                  [alt]="'Carta de acción ' + c.id + ', nivel ' + c.level"
+                  [alt]="'Carta de acción ' + cardLabel(c.id) + ', nivel ' + c.level"
                 /><span class="zoom-hint">⤢ Ampliar carta</span>
               </button>
             } @else {
@@ -184,13 +190,20 @@
                     @if (c.destination === 'monster') {
                       <span class="monster-destination"><app-icon name="monster" /></span>
                       <span>Monstruo de menor nivel</span>
+                    } @else if (c.destination === 'legendary') {
+                      <span class="monster-destination"><app-icon name="legendary-movement" /></span>
+                      <span>Monstruo legendario</span>
                     } @else {
                       <strong>{{ c.destination }}</strong><span>Localización</span>
                     }
                   </div>
                   <div class="movement-distance"><strong>{{ c.destination === 'monster' || c.movement === 'unlimited' ? '∞' : c.movement }}</strong><span>{{ c.destination === 'monster' || c.movement === 'unlimited' ? 'Sin límite de espacios' : 'Espacios como máximo' }}</span></div>
                 </div>
-                <p class="movement-tiebreak">{{ c.destination === 'monster' ? 'Menor nivel → rastro → menor vida → ' : 'Desempate: ' }}{{ c.direction === 'up' ? '↑ número mayor' : '↓ número menor' }}</p>
+                @if (c.destination === 'legendary') {
+                  <p class="movement-tiebreak">Sigue el camino más corto hasta el monstruo legendario.</p>
+                } @else {
+                  <p class="movement-tiebreak">{{ c.destination === 'monster' ? 'Menor nivel → rastro → menor vida → ' : 'Desempate: ' }}{{ c.direction === 'up' ? '↑ número mayor' : '↓ número menor' }}</p>
+                }
                 @if (c.actions.includes('trace')) {
                   <fieldset class="movement-terrain-picker">
                     <legend>Terreno al terminar el movimiento</legend>
@@ -221,6 +234,15 @@
                 @if (g.actionStep === 'applied') {
                   <p class="actions-confirmed"><app-icon name="check" />Cambios aplicados</p>
                   
+                }
+                @if (g.legendaryHuntExpansion) {
+                  <p>Fichas de Destrucción del automa: {{ g.destructionTokens ?? 0 }}</p>
+                  @if (g.actionStep === 'actions') {
+                    <label class="check-label">
+                      <input type="checkbox" [ngModel]="destructionToken()" (ngModelChange)="destructionToken.set($event)" />
+                      Recoger la ficha de Destrucción de esta casilla
+                    </label>
+                  }
                 }
               }
             } @else if (g.phase === 2) {
@@ -268,6 +290,15 @@
                         }
                       </div>
                     }
+                    @if (option === 'legendary' && g.legendaryHuntExpansion) {
+                      <label class="encounter-option" [class.selected]="legendaryPresent()">
+                        <img [src]="iconImage('legendary-combat')" alt="" />
+                        <span class="check-label">
+                          <input type="checkbox" [ngModel]="legendaryPresent()" (ngModelChange)="legendaryPresent.set($event)" />
+                          El monstruo legendario está en esta casilla
+                        </span>
+                      </label>
+                    }
                     @if (option === 'witcher' && witcherEncounter()) {
                       <label class="encounter-option" [class.selected]="witcherPresent()">
                         <img src="icons/enemy-witcher.png" alt="Brujo enemigo" />
@@ -276,8 +307,15 @@
                     }
                   }
                 </div>
-                @if (!monsterEncounter() && !witcherEncounter() && !meditation()) {
+                @if (!monsterEncounter() && !witcherEncounter() && !meditation() && !store.card()?.phase2?.includes('legendary')) {
                   <p class="encounter-unavailable">No hay encuentros disponibles con los trofeos actuales.</p>
+                }
+                @if (selectedEncounter() === 'legendary') {
+                  <p class="encounter-initiative" role="status">
+                    Prepara {{ legendaryLife(g) }} cartas de vida para el monstruo
+                    (20 menos {{ g.destructionTokens ?? 0 }} fichas de Destrucción).
+                    {{ g.destructionTokens ? 'El automa ataca primero.' : 'El monstruo ataca primero.' }}
+                  </p>
                 }
                 @if (selectedEncounter() === 'monster') {
                   @if (monsterTrail(); as trail) {
@@ -295,14 +333,16 @@
                   </div>
                 }
               </div>
-              
+              @if (c.destination === 'legendary') {
+                <p>{{ cardLabel(c.id) }} vuelve boca abajo al fondo del mazo de acción.</p>
+              }
             }
           </section>
           <app-deck-counter [deckCount]="g.actionDeck.length" [discardCount]="g.actionDiscard.length" [trophies]="g.trophies" aria-label="Mazo de acción y cambio de fase">
             @if (g.combat) {
               <button class="primary-button" (click)="switchTab('combat')">Ir al combate <app-icon name="attack" /></button>
             } @else if (g.phase === 0) {
-              <button class="primary-button" [disabled]="g.trophies === 4" (click)="draw()">Revelar carta de acción <span>→</span></button>
+              <button class="primary-button" [disabled]="gameWon(g)" (click)="draw()">Revelar carta de acción <span>→</span></button>
             } @else if (g.phase === 1 && store.card()) {
               @if ((g.actionStep ?? 'movement') === 'movement') {
                 <button class="primary-button" (click)="confirmMovement()">Confirmar movimiento <span>→</span></button>
@@ -313,9 +353,9 @@
               }
             } @else if (g.phase === 2) {
               @if (g.turnResolved) {
-                <button class="primary-button" [disabled]="g.trophies === 4" (click)="next()">Continuar al mercado <span>→</span></button>
+                <button class="primary-button" [disabled]="gameWon(g)" (click)="next()">Continuar al mercado <span>→</span></button>
               } @else {
-                <button class="primary-button" [disabled]="selectedEncounter() === 'monster' && !monsterTrail()" (click)="resolve()">{{ selectedEncounter() === 'meditate' ? 'Meditar y ganar trofeo' : selectedEncounter() === 'monster' || selectedEncounter() === 'witcher' ? 'Pasar a combate' : 'Resolver encuentro' }} <span>→</span></button>
+                <button class="primary-button" [disabled]="selectedEncounter() === 'monster' && !monsterTrail()" (click)="resolve()">{{ selectedEncounter() === 'meditate' ? 'Meditar y ganar trofeo' : selectedEncounter() ? 'Pasar a combate' : 'Resolver encuentro' }} <span>→</span></button>
               }
             } @else if (g.phase === 3 && store.card()) {
               <button class="primary-button" (click)="next()">Mercado repuesto · Terminar turno <span>→</span></button>
@@ -370,6 +410,22 @@
               }
             </section>
             <section class="combat-controls" aria-live="polite">
+              @if (c.kind === 'legendary' || (c.kind === 'monster' && monsterTrailActive(g))) {
+                <button type="button" class="text-button" aria-haspopup="dialog" aria-controls="game-dialog"
+                  (click)="open(c.kind === 'legendary' ? 'legendary-attacks' : 'monster-attacks')">Ataques especiales</button>
+              }
+              @if (c.kind === 'legendary') {
+                <p>
+                  <app-icon name="legendary-combat" />
+                  Monstruo legendario · {{ legendaryLife(g) }} cartas de vida iniciales
+                </p>
+                @if (outcome() === 'loss') {
+                  <label class="check-label">
+                    <input type="checkbox" [ngModel]="destructionReserveEmpty()" (ngModelChange)="destructionReserveEmpty.set($event)" />
+                    La reserva de fichas de Destrucción está agotada
+                  </label>
+                }
+              }
               @if (c.damageRemaining !== undefined) {
                 <button class="primary-button" (click)="continueDamage()">
                   {{ c.damageRemaining ? 'Descartar siguiente (' + c.damageRemaining + ')' : 'Continuar' }} <app-icon name="move" />
@@ -386,12 +442,7 @@
               } @else if (c.turn === 'opponent') {
                 <form class="combat-input-row" (ngSubmit)="hit()">
                   <div class="combat-damage-heading">
-                    <label for="damage">{{ c.kind === 'monster' ? 'Daño del monstruo' : 'Daño del rival' }}</label>
-                    @if (c.kind === 'monster' && monsterTrailActive(g)) {
-                      <button type="button" class="monster-attacks-info" aria-label="Consultar tabla de ataques especiales de monstruos"
-                        title="Tabla de monstruos · página 15" aria-haspopup="dialog" aria-controls="game-dialog"
-                        (click)="open('monster-attacks')"><app-icon name="info" /></button>
-                    }
+                    <label for="damage">{{ c.kind !== 'witcher' ? 'Daño del monstruo' : 'Daño del rival' }}</label>
                   </div>
                   <div class="combat-stepper">
                     <button type="button" aria-label="Reducir daño" title="Reducir daño" [disabled]="damage() <= 0" (click)="damage.set(Math.max(0, damage() - 1))">&minus;</button>
@@ -404,12 +455,12 @@
                 @if (c.attackReady) {
                   <button class="primary-button" (click)="attack()">{{ c.comboPending ? 'Resolver combo adicional' : 'Revelar combo' }} <app-icon name="combat-gold" /></button>
                 } @else {
-                  <button class="primary-button" (click)="opponentTurn()">Turno de {{ c.opponent }} <app-icon [name]="c.kind === 'monster' ? 'monster-gold' : 'enemy-witcher'" /></button>
+                  <button class="primary-button" (click)="opponentTurn()">Turno de {{ c.opponent }} <app-icon [name]="c.kind === 'legendary' ? 'legendary-combat' : c.kind === 'monster' ? 'monster-gold' : 'enemy-witcher'" /></button>
                 }
               }
             @if (!outcome() && c.damageRemaining === undefined) {
               <div class="combat-secondary-controls">
-                @if (c.kind === 'monster') {
+                @if (c.kind !== 'witcher') {
                   <form class="combat-effect-discard" (ngSubmit)="discardForAbility()">
                     <label for="ability-discard">Descarte por efectos del monstruo</label>
                     <div class="combat-input-row">
@@ -432,7 +483,7 @@
           </div>
         } @else {
           <section class="duel-start" aria-label="Iniciar duelo de brujos">
-            <button class="duel-start-button" [disabled]="g.trophies === 4" (click)="openDuel()"
+            <button class="duel-start-button" [disabled]="gameWon(g)" (click)="openDuel()"
               aria-label="Un brujo reta al automa: iniciar duelo" title="Un brujo reta al automa: iniciar duelo">
               <img src="icons/enemy-witcher.png" alt="" draggable="false" />
             </button>
@@ -460,7 +511,7 @@
             }
           </div>
           <button class="primary-button poker-roll-button"
-            [disabled]="pokerRolling() || !!g.combat || g.trophies === 4 || !!g.notices.length"
+            [disabled]="pokerRolling() || !!g.combat || gameWon(g) || !!g.notices.length"
             [title]="g.combat ? 'Termina el combate activo' : ''" (click)="pokerDraw()">
             <img src="navigation/poker.png" alt="" />
             {{ pokerRolls() === 1 ? 'Segunda tirada' : 'Iniciar partida' }}
@@ -486,7 +537,7 @@
 
         </div>
         <div class="catalog-heading">
-          <h3>Las 27 cartas del juego base</h3>
+          <h3>Cartas del automa</h3>
           <div class="segmented compact" role="group" aria-label="Filtrar cartas por nivel">
             @for (n of [0, 1, 2, 3]; track n) {
               <button [class.active]="archiveLevel() === n" (click)="archiveLevel.set(n)">
@@ -497,9 +548,9 @@
         </div>
         <div class="card-catalog">
           @for (c of filteredCards(); track c.id) {
-            <button (click)="zoom(c.id)" [attr.aria-label]="'Consultar carta ' + c.id">
-              <img loading="lazy" [src]="img(c.id)" [alt]="'Carta ' + c.id" /><span
-                >N.º {{ c.id }} · {{ c.kind === 'generic' ? 'Genérica' : c.kind === 'trophy' ? 'Específica III' : 'Específica' }}</span
+            <button (click)="zoom(c.id)" [attr.aria-label]="'Consultar carta ' + cardLabel(c.id)">
+              <img loading="lazy" [src]="img(c.id)" [alt]="'Carta ' + cardLabel(c.id)" /><span
+                >N.º {{ cardLabel(c.id) }} · {{ c.kind === 'legendary' ? 'Legendary Hunt' : c.kind === 'generic' ? 'Genérica' : c.kind === 'trophy' ? 'Específica III' : 'Específica' }}</span
               >
             </button>
           }
@@ -520,11 +571,11 @@
   #dialog
   id="game-dialog"
   class="modal"
-  [class.monster-attacks-modal]="modal() === 'monster-attacks' && !store.game()?.notices?.length"
+  [class.monster-attacks-modal]="!!monsterAttacksTitle() && !store.game()?.notices?.length"
   [class.discard-notice]="!!store.game()?.notices?.length && !store.game()!.notices[0].resource"
   [class.image-modal]="modal() === 'card' || modal() === 'school'"
   [class.school-image-modal]="modal() === 'school' && !store.game()?.notices?.length"
-  [attr.aria-label]="modal() === 'monster-attacks' ? 'Tabla de ataques especiales de monstruos, página 15' : modal() === 'school' ? 'Especialidad: ' + abilitySchool().name : null"
+  [attr.aria-label]="monsterAttacksTitle() ?? (modal() === 'school' ? 'Especialidad: ' + abilitySchool().name : null)"
   (cancel)="cancelDialog($event)"
   (click)="closeFromBackdrop($event)"
 >
@@ -546,12 +597,14 @@
     }
   } @else {
   @if (modal() !== 'school') {<button class="modal-close" (click)="close()" aria-label="Cerrar ventana">×</button>}
-  @if (modal() === 'monster-attacks') {
-    <h2>Tabla de ataques de monstruos</h2>
+  @if (monsterAttacksTitle()) {
     <div class="monster-attacks-scroll" tabindex="0" role="region" aria-label="Tabla del manual, desplazable">
-      <img src="rules/monster-attacks-page-15.png" alt="Tabla original de ataques especiales de monstruos: monstruos agrupados por nivel y efectos de cada ataque, con leyenda de daño y poción." />
+      @if (modal() === 'legendary-attacks') {
+        <img src="rules/legendary-monster-attacks.png" alt="Tabla de efectos de los cuatro ataques especiales de cada monstruo legendario, con leyenda de daño y sin cambios." />
+      } @else {
+        <img src="rules/monster-attacks-page-15.png" alt="Página 15 del reglamento. Tabla de ataques especiales de monstruos, agrupados por nivel, con leyenda de daño y poción." />
+      }
     </div>
-    <a class="monster-attacks-source" href="rules/reglamento.pdf#page=15" target="_blank" rel="noopener">Manual · página 15 ↗</a>
   }
   @if (modal() === 'meditation') {
     <app-icon class="meditation-modal-icon" name="meditate" />
@@ -562,7 +615,12 @@
   @if (modal() === 'legend') {
     <span class="eyebrow">GUÍA DEL CAMINO</span>
     <h2>Leyenda y secuencia de turno</h2>
-    <p>Referencia rápida del automa 1.4 · Juego base, un rival.</p>
+    <p>Referencia rápida del automa 1.4 · Un rival.</p>
+    @if (store.game()?.legendaryHuntExpansion) {
+      <p>Legendary Hunt. Resuelve en la mesa el movimiento del monstruo y sus ataques especiales.
+        <a href="rules/reglamento.pdf#page=14" target="_blank" rel="noopener">Manual · página 14 ↗</a>
+      </p>
+    }
     <h3>Las tres fases</h3>
     <ol class="legend-sequence">
       <li>
@@ -734,8 +792,8 @@
     </button>
   }
   @if (modal() === 'card' && zoomId(); as id) {
-    <span class="eyebrow">CARTA ORIGINAL · N.º {{ id }}</span
-    ><img class="zoomed-card" [src]="img(id)" [alt]="'Carta original número ' + id" />
+    <span class="eyebrow">CARTA ORIGINAL · N.º {{ cardLabel(id) }}</span
+    ><img class="zoomed-card" [src]="img(id)" [alt]="'Carta original número ' + cardLabel(id)" />
   }
   @if (modal() === 'new') {
     <span class="eyebrow">UN NUEVO COMIENZO</span>

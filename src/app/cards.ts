@@ -1,4 +1,4 @@
-import { Card, School, LABELS } from './models';
+import { ActionCard, Attribute, Card, School, LABELS } from './models';
 // Source: Numeración y explicación de cartas del automa.docx.
 // Duplicate IDs in sections 2.2 and e.3.3 normalized to 8 and 27.
 const specifications: readonly Omit<Card, 'description'>[] = [
@@ -1034,6 +1034,31 @@ const specifications: readonly Omit<Card, 'description'>[] = [
 ];
 export const CARDS: readonly Card[] = Object.freeze(specifications.map(c => Object.freeze({ ...c, description: `${c.destination === 'monster' ? 'Avanza hacia el monstruo seleccionado' : 'Avanza hacia la localización ' + c.destination}. ${c.actions.map(a => LABELS[a]).join('; ')}.` })));
 export const CARD_BY_ID: Readonly<Record<number, Card>> = Object.freeze(Object.fromEntries(CARDS.map(c => [c.id, c])));
+const legendaryActions: readonly [Attribute, readonly number[]][] = [
+  ['attack', [3, 6]],
+  ['alchemy', [2, 4]],
+  ['defense', [1, 5]],
+];
+export const LEGENDARY_CARDS: readonly ActionCard[] = legendaryActions.map(([attribute, market], index) => ({
+  id: 28 + index,
+  description: `Avanza hacia el monstruo legendario. ${LABELS[attribute]}, gana una poción y una bomba si el módulo está activo.`,
+  level: 3,
+  destination: 'legendary',
+  movement: 'unlimited',
+  direction: 'down',
+  actions: [attribute, 'potion', 'bomb'],
+  phase2: ['legendary'],
+  market,
+}));
+export const ACTION_CARD_BY_ID: Readonly<Record<number, ActionCard>> = Object.freeze({
+  ...CARD_BY_ID,
+  ...Object.fromEntries(LEGENDARY_CARDS.map(card => [card.id, card])),
+});
+
+export function cardLabel(id: number): string {
+  return id >= 28 ? `LH${id - 27}` : String(id);
+}
+
 export const SCHOOLS: readonly School[] = [
   {
     id: 'wolf',
@@ -1102,7 +1127,7 @@ export const SCHOOLS: readonly School[] = [
   },
 ];
 export function cardImage(id: number): string {
-  return `cards/${String(id).padStart(2, '0')}.webp`;
+  return id >= 28 ? `cards/${cardLabel(id).toLowerCase()}.png` : `cards/${String(id).padStart(2, '0')}.webp`;
 }
 
 export function schoolTitle(school: School): string {

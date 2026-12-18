@@ -1,5 +1,5 @@
 import { computed, Injectable, signal } from '@angular/core';
-import { CARD_BY_ID, SCHOOLS, schoolTitle } from './cards';
+import { ACTION_CARD_BY_ID, SCHOOLS, schoolTitle } from './cards';
 import { GameState } from './models';
 import { createGame } from './engine';
 import { normalizeGameState } from './save';
@@ -15,7 +15,7 @@ export class GameStore {
   readonly schoolTitle = computed(() => schoolTitle(this.school()));
   readonly card = computed(() => {
     const id = this.value()?.activeCard;
-    return id ? CARD_BY_ID[id]! : null;
+    return id ? ACTION_CARD_BY_ID[id]! : null;
   });
   readonly canUndo = signal(false);
   private snapshots: (GameState | null)[] = [];

@@ -3481,6 +3481,7 @@ html { scroll-padding-bottom: calc(var(--player-dock-height) + env(safe-area-ins
 @media (prefers-reduced-motion: reduce) { .expansion-option > img { transition: none; } }
 
 /* Iconografía original compartida por tablero, acciones, combate y leyenda. */
+.player-dock { --bomb-icon-color: #c7b078; }
 app-icon > img { display: block; object-fit: contain; }
 .player-dock app-icon > img, .header-menu app-icon > img,
 .primary-button app-icon > img, .combat-damage app-icon > img { filter: brightness(0) saturate(100%) invert(78%) sepia(22%) saturate(616%) hue-rotate(2deg) brightness(90%) contrast(91%); }
@@ -3957,18 +3958,34 @@ app-deck-counter .deck-counter-actions > .primary-button { margin: 0; min-height
 
 .combat-damage-heading { display: flex; align-items: center; gap: 6px; flex-basis: 100%; min-width: 0; }
 .combat-damage-heading > label { flex: 0 1 auto; margin: 0; }
-.monster-attacks-info { display: grid; place-items: center; flex: 0 0 28px; width: 28px; height: 28px; min-height: 28px; padding: 3px; border: 0; background: transparent; color: var(--control-brown); cursor: pointer; }
-.monster-attacks-info app-icon { width: 22px; height: 22px; }
-.monster-attacks-info:hover { background: #332b2010; border-radius: 50%; }
-.modal.monster-attacks-modal { width: min(1100px, calc(100vw - 24px)); max-width: 1100px; padding: 22px; }
-.modal.monster-attacks-modal > h2 { margin: 0 32px 16px 0; font-size: 24px; }
-.monster-attacks-scroll { width: 100%; max-height: calc(90dvh - 130px); overflow: auto; overscroll-behavior: contain; }
-.monster-attacks-scroll > img { display: block; width: 100%; min-width: 780px; height: auto; }
-.monster-attacks-source { display: inline-block; margin-top: 12px; font-size: 12px; color: var(--control-brown); }
-@media (max-width: 650px) {
-  .modal.monster-attacks-modal { padding: 16px; }
-  .modal.monster-attacks-modal > h2 { font-size: 20px; }
+.modal.monster-attacks-modal {
+  width: min(1100px, calc(100vw - 24px));
+  max-width: 1100px;
+  padding: 48px 0 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
 }
+.monster-attacks-modal > .modal-close {
+  top: 0;
+  right: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--control-brown);
+  cursor: pointer;
+}
+.monster-attacks-scroll {
+  width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: calc(90dvh - 48px);
+  background: var(--paper);
+}
+
+.monster-attacks-scroll > img { display: block; width: 100%; min-width: 780px; height: auto; }
 
 fieldset.expansion-modules { min-width: 0; padding: 0; border: 0; }
 .expansion-modules:disabled { opacity: .45; }
